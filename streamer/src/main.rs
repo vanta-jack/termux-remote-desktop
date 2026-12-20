@@ -39,6 +39,9 @@ struct Args {
 }
 
 fn main() -> Result<()> {
+    // Help and version probes exit through clap, before worker threads start.
+    let args = Args::parse();
+
     // Build a multi-threaded Tokio runtime with a limited blocking thread pool.
     // Without this cap, each stuck spawn_blocking task (e.g. X11 reply) consumes a blocking thread forever, causing unbounded growth.
     let rt = tokio::runtime::Builder::new_multi_thread()
@@ -46,8 +49,6 @@ fn main() -> Result<()> {
         .enable_all()
         .build()?;
     rt.block_on(async {
-        let args = Args::parse();
-
         // Init logging from --log-level arg (falls back to RUST_LOG env var).
         // Suppress noisy third-party library warnings (expected behavior, not actionable).
         env_logger::Builder::from_env(
