@@ -35,6 +35,17 @@ enum Event {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum AudioOutput {
+    Connecting,
+    Unavailable,
+    Off,
+    Other,
+    Client,
+    Phone,
+}
+
+#[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Report {
     run: u32,
@@ -74,6 +85,11 @@ pub struct Report {
     silence_ms: Option<u64>,
     ready: Option<u8>,
     input_open: Option<bool>,
+    audio_output: Option<AudioOutput>,
+    audio_playing: Option<bool>,
+    audio_packets: Option<u64>,
+    audio_lost: Option<i64>,
+    audio_jitter_ms: Option<f64>,
 }
 
 pub fn record(kind: &str, sample: serde_json::Value) -> std::io::Result<()> {

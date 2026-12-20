@@ -1,5 +1,6 @@
 import { createTelemetry } from "./telemetry.js";
 import { installInput } from "./input.js";
+import { installAudio } from "./audio.js";
 const tailnetIp = document.body.dataset.tailnetIp;
 const el = (id) => document.getElementById(id);
 const video = el("video"),
@@ -51,6 +52,7 @@ let playing = false,
   telemetry = null;
 const isPlaying = () => playing;
 const releaseInput = installInput(video, send, isPlaying);
+const audio = installAudio(releaseInput);
 function status(text, button) {
   notice.hidden = false;
   msg.textContent = text;
@@ -64,6 +66,7 @@ function closeSession(event = "closed") {
   clearTimeout(pending);
   clearTimeout(retryTimer);
   releaseInput();
+  audio.disconnect();
   dc = null;
   if (ws) {
     ws.onclose = ws.onmessage = ws.onerror = ws.onopen = null;
@@ -117,6 +120,7 @@ async function connect() {
     video,
     stat,
     tailnetIp,
+    audio,
     isPlaying,
     fail,
   });
@@ -151,7 +155,8 @@ async function connect() {
   }, 16000);
   socket.onopen = () => {
     report("signaling");
-    socket.send(JSON.stringify({ type: "ready" }));
+    audio.connect(socket);
+    socket.send(JSON.stringify({ type: "ready", audio: true }));
   };
   socket.onclose = () => {
     if (sequence === id) fail("Connection closed. Is Tailscale connected?");
@@ -174,7 +179,12 @@ async function connect() {
     if (dc.readyState === "open") dc.onopen();
   };
   conn.ontrack = (event) => {
-    if (sequence !== id || event.track.kind !== "video") return;
+    if (sequence !== id) return;
+    if (event.track.kind === "audio") {
+      audio.attach(event.track);
+      return;
+    }
+    if (event.track.kind !== "video") return;
     report("track");
     video.muted = true;
     video.onplaying = () => {
@@ -246,6 +256,8 @@ async function connect() {
           report("answer");
           answered = true;
           candidates.splice(0).forEach((c) => socket.send(c));
+        } else if (packet.type === "audio") {
+          audio.update(packet);
         } else if (packet.type === "ice") {
           const parts = packet.candidate.split(" ");
           if (parts[2].toLowerCase() !== "udp") return;

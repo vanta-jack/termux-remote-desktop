@@ -40,6 +40,7 @@ async-trait = "0.1"
 
 # Android MediaCodec is loaded at runtime via dlopen.
 vnrit-libyuv = { version = "0.1.4", features = ["source-build"] }
+opus = { package = "vnrit-opus", version = "0.3.2" }
 tokio-tungstenite = { version = "0.29", optional = true }
 
 # Utilities for webrtc-rs

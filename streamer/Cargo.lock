@@ -1781,6 +1781,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "pkg-config"
+version = "0.3.33"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "19f132c84eca552bf34cab8ec81f1c1dcc229b811638f9d283dceabe58c5569e"
+
+[[package]]
 name = "poly1305"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2951,6 +2957,7 @@ dependencies = [
  "tokio-tungstenite",
  "tokio-util",
  "vnrit-libyuv",
+ "vnrit-opus",
  "webrtc",
  "x11rb",
  "x11rb-protocol",
@@ -3048,6 +3055,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
+name = "vnrit-audiopus-sys"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9cfc69714659932cc0a5331268c888d3e23fe6efb2f5e3801610f7662b49cdb0"
+dependencies = [
+ "cmake",
+ "log",
+ "pkg-config",
+]
+
+[[package]]
 name = "vnrit-libyuv"
 version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3056,6 +3074,15 @@ dependencies = [
  "bindgen",
  "cmake",
  "shiguredo_toml",
+]
+
+[[package]]
+name = "vnrit-opus"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ae23e042115a2b593d6f5544f5807e542de11ce2378343eea5a52fc5797cabcb"
+dependencies = [
+ "vnrit-audiopus-sys",
 ]
 
 [[package]]

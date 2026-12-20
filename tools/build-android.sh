@@ -35,6 +35,8 @@ mkdir -p "$output"
 
 # vnrit-libyuv builds C/C++ with CMake, then generates Rust bindings with libclang.
 export CMAKE_TOOLCHAIN_FILE="$output/toolchain.cmake"
+# Build the target's Opus from source even on a host with libopus-dev.
+export LIBOPUS_STATIC=1 LIBOPUS_NO_PKG=1
 cat > "$CMAKE_TOOLCHAIN_FILE" <<EOF
 set(ANDROID_ABI "$abi")
 set(ANDROID_PLATFORM android-30)

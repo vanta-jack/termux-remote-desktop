@@ -125,3 +125,108 @@ button {
   border: 0;
   border-radius: 9px;
 }
+#controls #audioMenu.active {
+  color: #77edc1;
+  box-shadow: 0 0 0 1px #77edc1 inset;
+}
+#controls #audioMenu.blocked {
+  color: #ffd48e;
+  box-shadow: 0 0 0 1px #ffd48e inset;
+}
+@media (max-width: 405px) {
+  #controls:not(.side) {
+    gap: 4px;
+    font-size: 13px;
+  }
+  #controls:not(.side) button {
+    padding-inline: 5px;
+    min-width: 35px;
+  }
+}
+#sound {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(430px, 94vw);
+  max-height: 90vh;
+  max-height: 90dvh;
+  padding: 20px;
+  color: #ecf5f2;
+  background: #102620;
+  border: 1px solid #37584e;
+  border-radius: 18px;
+  font-size: 15px;
+  line-height: 1.5;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#sound:not([open]) {
+  display: none;
+}
+#sound::backdrop {
+  background: rgb(3 12 11 / 66%);
+}
+#sound header,
+#sound .outputs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#sound h1 {
+  font-size: 21px;
+  margin: 0;
+}
+#sound button {
+  min-height: 44px;
+  padding: 10px;
+  font-weight: 600;
+}
+#sound #audioClose {
+  color: #77edc1;
+  background: transparent;
+}
+#sound .outputs {
+  margin-top: 14px;
+}
+#sound .outputs button {
+  flex: 1;
+  color: #ecf5f2;
+  background: #203b33;
+  font-size: 17px;
+}
+#sound .outputs button[aria-pressed="true"] {
+  color: #102620;
+  background: #77edc1;
+}
+#sound button:disabled {
+  opacity: 0.48;
+}
+#sound small {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+}
+#sound > button {
+  width: 100%;
+}
+#sound details {
+  margin-top: 18px;
+  border-top: 1px solid #37584e;
+  color: #c7d8d3;
+}
+#sound summary {
+  padding: 14px 0 4px;
+  color: #ecf5f2;
+  cursor: pointer;
+}
+#sound ol {
+  padding-left: 21px;
+}
+#sound li + li {
+  margin-top: 8px;
+}
+#sound code {
+  color: #a7f5d8;
+  overflow-wrap: anywhere;
+}

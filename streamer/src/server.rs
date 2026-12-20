@@ -1,7 +1,7 @@
 //! Private Unix-socket HTTP endpoints behind Tailscale Serve.
 // Modified from ndk-vnrit 0.1.29 (Apache-2.0).
 
-use crate::{Args, telemetry, webrtc::handle_ws};
+use crate::{Args, audio::Audio, telemetry, webrtc::handle_ws};
 use anyhow::{Context, Result};
 use axum::{
     Router,
@@ -18,6 +18,7 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub(crate) struct ServerState {
     pub(crate) args: Arc<Args>,
+    pub(crate) audio: Option<Audio>,
     /// Shared keycode cache (keysym→keycode), built once on first connection.
     pub(crate) keycode_cache:
         Arc<std::sync::OnceLock<std::sync::Arc<std::collections::HashMap<u32, u8>>>>,
@@ -26,6 +27,7 @@ pub(crate) struct ServerState {
 pub(crate) async fn serve(args: Args) -> Result<()> {
     let state = ServerState {
         args: Arc::new(args),
+        audio: Audio::start(),
         keycode_cache: Arc::default(),
     };
     let tailnet_ip = std::env::var("TAILNET_IPV4")
@@ -60,6 +62,10 @@ pub(crate) async fn serve(args: Args) -> Result<()> {
         .route(
             "/connection.js",
             get(|| async { javascript(include_str!("../../viewer/connection.js")) }),
+        )
+        .route(
+            "/audio.js",
+            get(|| async { javascript(include_str!("../../viewer/audio.js")) }),
         )
         .route(
             "/input.js",

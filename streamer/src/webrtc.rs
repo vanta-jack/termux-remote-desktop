@@ -2,6 +2,7 @@
 // Modified from ndk-vnrit 0.1.29 (Apache-2.0).
 
 use crate::{
+    audio,
     capture::{ScreenCapture, connect_to_display, setup_x11_connections},
     input::{handle_input_message, send_cursor_position},
     mediacodec::MediaCodecEncoder,
@@ -31,7 +32,7 @@ use x11rb::{
 };
 // ── webrtc-rs types ──
 use rtc::peer_connection::configuration::RTCOfferOptions;
-use rtc::peer_connection::configuration::media_engine::MIME_TYPE_H264;
+use rtc::peer_connection::configuration::media_engine::{MIME_TYPE_H264, MIME_TYPE_OPUS};
 use rtc::rtp_transceiver::rtp_sender::{
     RTCPFeedback, RTCRtpCodec, RTCRtpCodecParameters, RTCRtpCodingParameters,
     RTCRtpEncodingParameters, RtpCodecKind,
@@ -39,7 +40,6 @@ use rtc::rtp_transceiver::rtp_sender::{
 use rtc::statistics::StatsSelector;
 use rtc_media::Sample;
 use webrtc::data_channel::{DataChannel, DataChannelEvent};
-use webrtc::media_stream::track_local::TrackLocal;
 use webrtc::media_stream::track_local::static_sample::TrackLocalStaticSample;
 use webrtc::media_stream::{MediaStreamTrack, Track};
 use webrtc::peer_connection::{
@@ -69,7 +69,12 @@ enum SignalingMessage {
         sdp_mline_index: u32,
     },
     #[serde(rename = "ready")]
-    Ready,
+    Ready {
+        #[serde(default)]
+        audio: bool,
+    },
+    #[serde(rename = "audio")]
+    Audio { output: audio::Choice },
 }
 
 // ── WebrtcHandler: event handler for PeerConnection ──
@@ -242,6 +247,7 @@ struct SignalingOutput {
     dc_rx: tokio::sync::watch::Receiver<Option<Arc<dyn DataChannel>>>,
     done: Arc<tokio::sync::Notify>,
     track: Arc<TrackLocalStaticSample>,
+    audio_track: Option<Arc<TrackLocalStaticSample>>,
     /// DataChannel from create_data_channel, returned directly to handle_ws.
     /// The on_data_channel callback provides a separate reference that may be
     /// invalid on reconnect; using this field avoids that race.
@@ -265,6 +271,32 @@ fn receiver_level(sdp: &str) -> Option<u8> {
     u8::from_str_radix(&profile[4..], 16).ok()
 }
 
+async fn add_track(
+    pc: &dyn PeerConnection,
+    name: &str,
+    kind: RtpCodecKind,
+    codec: RTCRtpCodec,
+) -> Result<Arc<TrackLocalStaticSample>> {
+    // Distinct stream IDs let the browser play muted video immediately,
+    // even while audio is off or waiting for a Safari user gesture.
+    let track = Arc::new(TrackLocalStaticSample::new(MediaStreamTrack::new(
+        format!("{name}-stream"),
+        format!("{name}-track"),
+        "desktop".to_owned(),
+        kind,
+        vec![RTCRtpEncodingParameters {
+            rtp_coding_parameters: RTCRtpCodingParameters {
+                ssrc: Some(rand::random()),
+                ..Default::default()
+            },
+            codec,
+            ..Default::default()
+        }],
+    ))?);
+    pc.add_track(track.clone()).await?;
+    Ok(track)
+}
+
 /// Run the WebRTC signaling phase inside a Result so that all early exits
 /// use `?` and the outer function performs cleanup once on error.
 async fn run_signaling(
@@ -275,7 +307,7 @@ async fn run_signaling(
     tcp_addrs: Vec<String>,
     udp_addrs: Vec<String>,
 ) -> Result<SignalingOutput> {
-    // ── Build MediaEngine (H.264 only) ──
+    // ── Build MediaEngine ──
     let mut media_engine = MediaEngine::default();
     let video_codec = RTCRtpCodecParameters {
         rtp_codec: RTCRtpCodec {
@@ -310,11 +342,24 @@ async fn run_signaling(
             ],
         },
         payload_type: 102,
-        ..Default::default()
     };
     media_engine
         .register_codec(video_codec.clone(), RtpCodecKind::Video)
         .context("register H264 codec")?;
+
+    let opus = RTCRtpCodecParameters {
+        rtp_codec: RTCRtpCodec {
+            mime_type: MIME_TYPE_OPUS.to_owned(),
+            clock_rate: 48000,
+            channels: 2,
+            sdp_fmtp_line: "minptime=10;stereo=1;sprop-stereo=1".into(),
+            rtcp_feedback: vec![],
+        },
+        payload_type: audio::PAYLOAD,
+    };
+    if state.audio.is_some() {
+        media_engine.register_codec(opus.clone(), RtpCodecKind::Audio)?;
+    }
 
     let registry = register_default_interceptors(Registry::new(), &mut media_engine)
         .context("register default interceptors")?;
@@ -387,29 +432,12 @@ async fn run_signaling(
 
     // ── Post-pc operations (tracks, offer/answer) — close pc on error ──
     let v = match async {
-        // ── Create video track ──
-        let ssrc = rand::random::<u32>();
-        let rtp_codec = video_codec.rtp_codec.clone();
-
-        let track = TrackLocalStaticSample::new(MediaStreamTrack::new(
-            "video-stream".to_owned(),
-            "video-track".to_owned(),
-            "desktop".to_owned(),
-            RtpCodecKind::Video,
-            vec![RTCRtpEncodingParameters {
-                rtp_coding_parameters: RTCRtpCodingParameters {
-                    ssrc: Some(ssrc),
-                    ..Default::default()
-                },
-                codec: rtp_codec.clone(),
-                ..Default::default()
-            }],
-        ))
-        .context("create video track")?;
-        let track = Arc::new(track);
-        let track_local: Arc<dyn TrackLocal> = track.clone();
-        pc.add_track(track_local).await.context("add video track")?;
-        log::info!("[pc] video track added");
+        let track = add_track(&*pc, "video", RtpCodecKind::Video, video_codec.rtp_codec).await?;
+        let audio_track = if state.audio.is_some() {
+            Some(add_track(&*pc, "audio", RtpCodecKind::Audio, opus.rtp_codec).await?)
+        } else {
+            None
+        };
 
         // Create input DataChannel BEFORE create_offer so the browser includes it in the answer SDP.
         // Return the DC directly to handle_ws, bypassing the on_data_channel callback
@@ -471,7 +499,7 @@ async fn run_signaling(
             .context("set_remote_description")?;
         log::info!("[sdp] remote description set");
 
-        anyhow::Ok((track, input_dc, level))
+        anyhow::Ok((track, audio_track, input_dc, level))
     }
     .await
     {
@@ -482,7 +510,7 @@ async fn run_signaling(
         }
     };
 
-    let (track, input_dc, receiver_level) = v;
+    let (track, audio_track, input_dc, receiver_level) = v;
 
     Ok(SignalingOutput {
         receiver_level,
@@ -495,6 +523,7 @@ async fn run_signaling(
         dc_rx,
         done,
         track,
+        audio_track,
         input_dc,
         recovery_rx,
     })
@@ -628,12 +657,12 @@ pub(crate) async fn handle_ws(ws: WebSocket, mut state: ServerState) {
         log::debug!("[wsio] task ended");
     });
 
-    // ── Wait for 'ready' message ──
-    loop {
+    // Older receivers and the video-only benchmark omit the audio capability.
+    let wants_audio = loop {
         match in_rx.recv().await {
             Some(Ok(Message::Text(t))) => {
-                if let Ok(SignalingMessage::Ready) = serde_json::from_str(&t) {
-                    break;
+                if let Ok(SignalingMessage::Ready { audio }) = serde_json::from_str(&t) {
+                    break audio;
                 }
             }
             Some(Ok(Message::Close(_))) | None => {
@@ -643,6 +672,9 @@ pub(crate) async fn handle_ws(ws: WebSocket, mut state: ServerState) {
             }
             _ => {}
         }
+    };
+    if !wants_audio {
+        state.audio = None;
     }
     log::info!("[ws] ready received, creating WebRTC peer connection...");
 
@@ -763,6 +795,19 @@ pub(crate) async fn handle_ws(ws: WebSocket, mut state: ServerState) {
 
     // Shutdown signal — unified CancellationToken for all pipeline tasks
     let cancel = tokio_util::sync::CancellationToken::new();
+    let _cancel_on_exit = cancel.clone().drop_guard();
+    let audio_peer = sig.audio_track.map(|track| audio::Peer {
+        id: rand::random(),
+        track,
+        closed: cancel.clone(),
+    });
+    if let (Some(audio), Some(peer)) = (&state.audio, &audio_peer) {
+        tasks.spawn(audio.clone().report(peer.id, out_tx.clone()));
+    } else if wants_audio {
+        let _ = out_tx.try_send(Message::Text(
+            r#"{"type":"audio","output":"unavailable","phone":false}"#.into(),
+        ));
+    }
     let cap_stop = cancel.clone();
     let cap_done = done.clone();
     let yuv_tx_cap = yuv_tx.clone();
@@ -1138,18 +1183,18 @@ pub(crate) async fn handle_ws(ws: WebSocket, mut state: ServerState) {
                     }
                     // Adaptive bitrate: TWCC estimation + packet loss back-off
                     if adaptive_bitrate {
-                        let mut desired_bps = 0u32;
-                        // Check TWCC target bitrate from outbound stats
-                        for outbound in report.outbound_rtp_streams() {
-                            let twcc_bps = outbound.target_bitrate as u32;
-                            if twcc_bps > 0 { desired_bps = twcc_bps; break; }
-                        }
-                        // Check packet loss from inbound stats — reduce aggressively
-                        for inbound in report.inbound_rtp_streams() {
-                            let total = inbound.received_rtp_stream_stats.packets_received
-                                + inbound.received_rtp_stream_stats.packets_lost.max(0) as u64;
+                        // Opus and H.264 share the peer. Only video reports should
+                        // change the MediaCodec bitrate.
+                        let mut desired_bps = report.outbound_rtp_streams()
+                            .find(|s| s.sent_rtp_stream_stats.rtp_stream_stats.kind == RtpCodecKind::Video)
+                            .map_or(0, |s| s.target_bitrate as u32);
+                        if let Some(inbound) = report.inbound_rtp_streams()
+                            .find(|s| s.received_rtp_stream_stats.rtp_stream_stats.kind == RtpCodecKind::Video)
+                        {
+                            let received = &inbound.received_rtp_stream_stats;
+                            let total = received.packets_received + received.packets_lost.max(0) as u64;
                             if total > 100 {
-                                let ratio = inbound.received_rtp_stream_stats.packets_lost as f64 / total as f64;
+                                let ratio = received.packets_lost as f64 / total as f64;
                                 if ratio > 0.05 {
                                     // >5% loss → cut to 80% of current
                                     let cur = target_bps.load(Ordering::Relaxed);
@@ -1157,7 +1202,6 @@ pub(crate) async fn handle_ws(ws: WebSocket, mut state: ServerState) {
                                     log::debug!("[abr] loss={:.1}%, cutting to {}kbps", ratio * 100.0, desired_bps / 1000);
                                 }
                             }
-                            break;
                         }
                         if desired_bps > 0 {
                             let current_bps = target_bps.load(Ordering::Relaxed);
@@ -1185,6 +1229,11 @@ pub(crate) async fn handle_ws(ws: WebSocket, mut state: ServerState) {
                             send_cursor_position(&out_tx, &input_state, native_w, native_h, out_w, out_h);
                         } else if let Ok(sig) = serde_json::from_str::<SignalingMessage>(&t) {
                             match sig {
+                                SignalingMessage::Audio { output } => {
+                                    if let (Some(audio), Some(peer)) = (&state.audio, &audio_peer) {
+                                        audio.select(peer, output);
+                                    }
+                                }
                                 SignalingMessage::Ice { candidate, sdp_mline_index } => {
                                     let init = RTCIceCandidateInit {
                                         candidate,
