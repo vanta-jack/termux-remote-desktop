@@ -40,7 +40,64 @@
       <button id="context" aria-pressed="false">Right click</button>
       <button data-key="Escape">Esc</button>
       <button data-key="Tab">Tab</button>
+      <button
+        id="audioMenu"
+        aria-haspopup="dialog"
+        aria-controls="sound"
+        aria-expanded="false"
+      >
+        Audio
+      </button>
       <span id="stat"></span>
     </nav>
+    <audio id="player" playsinline></audio>
+    <dialog id="sound" aria-labelledby="audioTitle">
+      <header>
+        <h1 id="audioTitle">Desktop audio</h1>
+        <button id="audioClose">Done</button>
+      </header>
+      <div class="outputs" role="group" aria-label="Play desktop sound on">
+        <button data-output="client" aria-pressed="false" disabled>
+          iPad<small>Client</small>
+        </button>
+        <button data-output="phone" aria-pressed="false" disabled>
+          Phone<small>Server</small>
+        </button>
+        <button data-output="off" aria-pressed="false" disabled>
+          Off<small>Mute</small>
+        </button>
+      </div>
+      <p id="audioStatus" role="status">Connecting to desktop audio…</p>
+      <button id="audioResume" hidden>Resume audio</button>
+      <button id="audioTest" disabled>Play test sound</button>
+      <details>
+        <summary>Audio setup</summary>
+        <ol>
+          <li>
+            Choose <strong>iPad</strong> to listen here. If Safari pauses sound
+            after reconnecting, tap <strong>Resume audio</strong>.
+          </li>
+          <li>
+            Choose <strong>Phone</strong> to use Android’s current media output.
+            Sound continues when you leave Safari. Choose
+            <strong>Off</strong> to silence both.
+          </li>
+          <li>
+            Raise media volume on the selected device, then tap
+            <strong>Play test sound</strong>. You should hear two notes.
+          </li>
+        </ol>
+        <p>
+          The installer sets up PulseAudio for desktop apps. On an older
+          install, run <code>pkg install pulseaudio</code> in Termux. For Google
+          Chrome, also run <code>apt install libpulse0</code> inside Debian.
+        </p>
+        <p>
+          Save your work before restarting the desktop from Termux with
+          <code>bin/trd stop</code> and <code>bin/trd start</code>. Reopen your
+          apps from the Apps menu.
+        </p>
+      </details>
+    </dialog>
   </body>
 </html>

@@ -4,6 +4,7 @@ const run = crypto.getRandomValues(new Uint32Array(1))[0];
 export function createTelemetry({
   sequence,
   video,
+  audio,
   stat,
   tailnetIp,
   isPlaying,
@@ -150,11 +151,17 @@ export function createTelemetry({
         if (started === null || document.hidden) return;
         const now = performance.now();
         let inbound = {},
+          sound = {},
           pair,
           selected,
           route;
         if (stats) {
           stats.forEach((r) => {
+            if (
+              r.type === "inbound-rtp" &&
+              (r.kind === "audio" || r.mediaType === "audio")
+            )
+              sound = r;
             if (
               r.type === "inbound-rtp" &&
               (r.kind === "video" ||
@@ -197,6 +204,10 @@ export function createTelemetry({
           lastSeen = now;
         gaps.sort((a, b) => a - b);
         report("sample", {
+          ...audio.stats(),
+          audioPackets: sound.packetsReceived,
+          audioLost: sound.packetsLost,
+          audioJitterMs: ms(sound.jitter),
           width: video.videoWidth,
           height: video.videoHeight,
           ready: video.readyState,

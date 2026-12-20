@@ -1,6 +1,7 @@
 //! Termux remote desktop streaming process.
 // Modified from ndk-vnrit 0.1.29 (Apache-2.0).
 
+mod audio;
 mod capture;
 mod input;
 mod mediacodec;

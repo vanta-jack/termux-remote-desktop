@@ -29,6 +29,8 @@ READY = STATE / "ready"
 STOP = STATE / "stop"
 WATCHING = STATE / "watching"
 AUTH = STATE / "Xauthority"
+PULSE = STATE / "pulse"
+AUDIO_TOOLS = ("pulseaudio", "pactl", "parec", "pacat")
 
 
 def number(table, key, low, high):
@@ -158,7 +160,7 @@ def environment(desktop, browser):
         subprocess.run(
             [sys.executable, "-c", "from PIL import Image, ImageFont"], check=True
         )
-    if len(os.fsencode(VIEWER)) >= 108:
+    if len(os.fsencode(PULSE / "native")) >= 108:
         raise ValueError("Set TRD_STATE to a shorter path for the Unix socket")
     keep = {
         "HOME",
@@ -185,6 +187,10 @@ def environment(desktop, browser):
         TRD_XKB=str(xkb),
         TRD_DISPLAY_TEST=str(int(desktop["display_test"])),
         TRD_CHROMIUM=os.getenv("TRD_CHROMIUM", str(prefix / "lib/chromium/chrome")),
+        PULSE_RUNTIME_PATH=str(PULSE),
+        PULSE_STATE_PATH=str(PULSE / "state"),
+        PULSE_SERVER=f"unix:{PULSE}/native",
+        PULSE_SINK="desktop",
     )
     if "uproot" in browser or "chrome_rootfs" in browser:
         runtime = Path(browser["uproot"]).expanduser()
@@ -229,6 +235,81 @@ def wait_until(test, seconds, message):
         if time.monotonic() >= deadline:
             raise RuntimeError(message)
         time.sleep(0.1)
+
+
+def start_audio(env, cleanup):
+    # One private mix per desktop. Keep apps attached to the same sink when
+    # the viewer switches routes. Only the streamer controls the loopback.
+    if not all(shutil.which(tool) for tool in AUDIO_TOOLS):
+        print("Audio unavailable. Run pkg install pulseaudio.", flush=True)
+        return
+    (PULSE / "state").mkdir(parents=True, exist_ok=True)
+    native = PULSE / "native"
+    native.unlink(missing_ok=True)
+    cleanup.callback(native.unlink, missing_ok=True)
+    home = STATE / "home"
+    home.mkdir(exist_ok=True)
+    audio_env = env | {"HOME": str(home)}
+    audio_env.pop("DISPLAY", None)
+    with (STATE / "audio.log").open("wb") as log:
+
+        def control(*args):
+            subprocess.run(
+                ["pactl", *args],
+                env=audio_env,
+                stdout=log,
+                stderr=log,
+                check=True,
+                timeout=4,
+            )
+
+        # Skip the system startup script. The Unix socket is inside a mode-700
+        # directory and accepts the Termux UID, including the bound guest socket.
+        proc = subprocess.Popen(
+            [
+                "pulseaudio",
+                "-n",
+                "--daemonize=no",
+                "--exit-idle-time=-1",
+                "--use-pid-file=no",
+                "--disable-shm=yes",
+                "--log-target=stderr",
+                "--realtime=no",
+                "--high-priority=no",
+                "-L",
+                # PulseAudio 17 caps the idle block at 50 ms with norewinds.
+                # The default two-second block delays the first monitor read.
+                "module-null-sink sink_name=desktop format=s16le rate=48000 channels=2 norewinds=true",
+                "-L",
+                "module-suspend-on-idle timeout=3",
+                "-L",
+                "module-native-protocol-unix auth-cookie-enabled=no",
+            ],
+            env=audio_env,
+            stdout=log,
+            stderr=log,
+            start_new_session=True,
+        )
+        cleanup.callback(terminate, proc)
+        wait_until(
+            lambda: native.is_socket() or proc.poll() is not None,
+            6,
+            "Timed out starting PulseAudio",
+        )
+        if proc.poll() is not None:
+            raise RuntimeError("PulseAudio exited")
+        control("set-default-sink", "desktop")
+        env["TRD_AUDIO"] = "client"
+        for module in ("module-sles-sink", "module-aaudio-sink"):
+            try:
+                control(
+                    "load-module", module, "sink_name=phone", "rate=48000", "latency=40"
+                )
+            except subprocess.CalledProcessError:
+                continue
+            env["TRD_AUDIO"] = "both"
+            return
+        print("Phone output unavailable. See audio.log.", flush=True)
 
 
 def supervise():
@@ -277,6 +358,10 @@ def supervise():
             path.unlink(missing_ok=True)
             cleanup.callback(path.unlink, missing_ok=True)
         xauthority(number)
+        try:
+            start_audio(env, cleanup)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            print(f"Audio unavailable: {error}. See audio.log.", flush=True)
         screen = f"{desktop['width']}x{desktop['height']}x24"
         start(
             "xserver",
@@ -381,6 +466,10 @@ def run(command):
                 "ready" if os.access(env["TRD_CHROMIUM"], os.X_OK) else "unavailable",
             )
             print("Google Chrome:", "configured" if "TRD_UPROOT" in env else "optional")
+            if all(shutil.which(tool) for tool in AUDIO_TOOLS):
+                print("Audio: PulseAudio tools installed")
+            else:
+                print("Audio unavailable. Run pkg install pulseaudio.")
             return
         for path in [READY, STOP]:
             path.unlink(missing_ok=True)

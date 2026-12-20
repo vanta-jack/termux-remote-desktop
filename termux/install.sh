@@ -10,7 +10,7 @@ case "${1:-}" in
     "")
         pkg install -y x11-repo
         pkg update
-        pkg install -y python python-pillow ttf-dejavu dbus xorg-server-xvfb \
+        pkg install -y python python-pillow ttf-dejavu dbus pulseaudio xorg-server-xvfb \
             xorg-xkbcomp xkeyboard-config xorg-xprop xdotool xfconf xfwm4 \
             xfce4-panel xfce4-appfinder xfce4-terminal xfdesktop thunar mousepad chromium
         ;;

@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 use futures_util::{SinkExt, StreamExt};
-use rtc::peer_connection::configuration::media_engine::MIME_TYPE_H264;
+use rtc::peer_connection::configuration::media_engine::{MIME_TYPE_H264, MIME_TYPE_OPUS};
 use rtc::rtp::Packet;
 use rtc::rtp_transceiver::rtp_sender::{RTCRtpCodec, RTCRtpCodecParameters, RtpCodecKind};
 use rtc_media::io::{Writer, h26x_writer::H26xWriter};
@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 use tokio::net::UnixStream;
 use tokio::sync::Notify;
@@ -25,6 +26,38 @@ struct Monitor {
     start: Instant,
     gathered: Notify,
     finished: Notify,
+    frames: Arc<AtomicU32>,
+    audio: Arc<AudioStats>,
+}
+
+#[derive(Default)]
+struct AudioStats {
+    packets: AtomicU32,
+    audible: AtomicU32,
+    gaps: AtomicU32,
+    failed: AtomicBool,
+}
+
+async fn receive_audio(track: Arc<dyn TrackRemote>, stats: &AudioStats) -> Result<()> {
+    let mut decoder = opus::Decoder::new(48000, opus::Channels::Stereo)?;
+    let mut samples = [0i16; 1920];
+    let mut previous: Option<u32> = None;
+    while let Some(event) = track.poll().await {
+        if let TrackRemoteEvent::OnRtpPacket(packet) = event {
+            let timestamp = packet.header.timestamp;
+            if previous.is_some_and(|p| timestamp.wrapping_sub(p) != 960) {
+                stats.gaps.fetch_add(1, Ordering::Relaxed);
+            }
+            previous = Some(timestamp);
+            let count = decoder.decode(&packet.payload, &mut samples, false)?;
+            anyhow::ensure!(count == 960, "Expected a 20 ms Opus frame");
+            if samples.iter().any(|s| s.unsigned_abs() > 100) {
+                stats.audible.fetch_add(1, Ordering::Relaxed);
+            }
+            stats.packets.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+    Ok(())
 }
 
 // Only used with the isolated scrolling test. Compare the exact same datagrams
@@ -116,6 +149,17 @@ impl PeerConnectionEventHandler for Monitor {
     }
 
     async fn on_track(&self, track: Arc<dyn TrackRemote>) {
+        if track.kind().await == RtpCodecKind::Audio {
+            let stats = self.audio.clone();
+            tokio::spawn(async move {
+                if let Err(error) = receive_audio(track, &stats).await {
+                    stats.failed.store(true, Ordering::Relaxed);
+                    eprintln!("Audio receiver failed: {error}");
+                }
+            });
+            return;
+        }
+        let frames = self.frames.clone();
         let start = self.start;
         tokio::spawn(async move {
             let mut writer = H26xWriter::new(std::io::stdout(), false);
@@ -161,10 +205,10 @@ impl PeerConnectionEventHandler for Monitor {
             let mut prev = start;
             'packets: while let Some(event) = track.poll().await {
                 if let TrackRemoteEvent::OnRtpPacket(packet) = event {
-                    if let Some((control, _)) = comparison.as_mut() {
-                        if control.write_rtp(&packet).is_err() {
-                            break;
-                        }
+                    if let Some((control, _)) = comparison.as_mut()
+                        && control.write_rtp(&packet).is_err()
+                    {
+                        break;
                     }
                     if let Some(previous) = last {
                         let expected = u16::wrapping_add(previous, 1);
@@ -191,6 +235,7 @@ impl PeerConnectionEventHandler for Monitor {
                         }
                         let now = Instant::now();
                         count += 1;
+                        frames.fetch_add(1, Ordering::Relaxed);
                         block += 1;
                         if count == 1 {
                             eprintln!("first frame marker {:.3}", start.elapsed().as_secs_f64())
@@ -235,10 +280,13 @@ impl PeerConnectionEventHandler for Monitor {
 #[tokio::main(worker_threads = 2)]
 async fn main() -> Result<()> {
     let duration = std::env::args().nth(1).context("seconds")?.parse::<u64>()?;
+    let with_audio = std::env::args().nth(2).as_deref() == Some("--audio");
     let monitor = Arc::new(Monitor {
         start: Instant::now(),
         gathered: Notify::new(),
         finished: Notify::new(),
+        frames: Arc::default(),
+        audio: Arc::default(),
     });
     // The isolated test server expects this synthetic identity and origin.
     let sock = UnixStream::connect("viewer.sock").await?;
@@ -250,7 +298,12 @@ async fn main() -> Result<()> {
         .headers_mut()
         .insert("Origin", "https://localhost".parse()?);
     let (mut ws, _) = tokio_tungstenite::client_async(request, sock).await?;
-    ws.send(Message::Text(r#"{"type":"ready"}"#.into())).await?;
+    ws.send(Message::Text(
+        json!({"type":"ready", "audio":with_audio})
+            .to_string()
+            .into(),
+    ))
+    .await?;
     let offer: Value = serde_json::from_str(ws.next().await.context("closed")??.to_text()?)?;
     let sdp = offer["sdp"].as_str().context("offer")?;
     let fmtp = sdp
@@ -269,10 +322,28 @@ async fn main() -> Result<()> {
                 rtcp_feedback: vec![],
             },
             payload_type: 102,
-            ..Default::default()
         },
         RtpCodecKind::Video,
     )?;
+    if with_audio {
+        anyhow::ensure!(
+            sdp.contains("a=rtpmap:111 opus/48000/2"),
+            "Missing Opus track"
+        );
+        engine.register_codec(
+            RTCRtpCodecParameters {
+                rtp_codec: RTCRtpCodec {
+                    mime_type: MIME_TYPE_OPUS.to_owned(),
+                    clock_rate: 48000,
+                    channels: 2,
+                    sdp_fmtp_line: "minptime=10;stereo=1".into(),
+                    rtcp_feedback: vec![],
+                },
+                payload_type: 111,
+            },
+            RtpCodecKind::Audio,
+        )?;
+    }
     let registry = register_default_interceptors(Registry::new(), &mut engine)?;
     let mut settings = SettingEngine::default();
     settings.set_include_loopback_candidate(true);
@@ -302,6 +373,7 @@ async fn main() -> Result<()> {
     .await?;
     let timeout = tokio::time::sleep(Duration::from_secs(duration));
     tokio::pin!(timeout);
+    let mut requested = false;
     loop {
         tokio::select! {
             _=&mut timeout=>break,
@@ -311,6 +383,17 @@ async fn main() -> Result<()> {
                 let message=message?;
                 if !message.is_text(){continue}
                 let Ok(msg)=serde_json::from_str::<Value>(message.to_text()?) else {continue};
+                if with_audio && msg["type"]=="audio" {
+                    anyhow::ensure!(msg["error"].is_null(), "Audio error: {}", msg["error"]);
+                    let output = if !requested {
+                        requested = true;
+                        "client"
+                    } else {
+                        anyhow::ensure!(msg["output"]=="client", "Expected client output");
+                        "test"
+                    };
+                    ws.send(Message::Text(json!({"type":"audio", "output":output}).to_string().into())).await?;
+                }
                 if msg["type"]!="ice"{continue}
                 let candidate=msg["candidate"].as_str().context("candidate")?;
                 if !candidate.to_lowercase().contains(" udp ")||!candidate.contains(" 127.0.0.1 "){continue}
@@ -323,5 +406,23 @@ async fn main() -> Result<()> {
     }
     let _ = ws.close(None).await;
     pc.close().await?;
+    let frames = monitor.frames.load(Ordering::Relaxed);
+    anyhow::ensure!(frames > 0, "No H.264 frames received");
+    if with_audio {
+        let packets = monitor.audio.packets.load(Ordering::Relaxed);
+        let audible = monitor.audio.audible.load(Ordering::Relaxed);
+        let gaps = monitor.audio.gaps.load(Ordering::Relaxed);
+        eprintln!(
+            "H.264 frames={frames} Opus packets={packets} audible={audible} timestamp_gaps={gaps}"
+        );
+        anyhow::ensure!(
+            !monitor.audio.failed.load(Ordering::Relaxed),
+            "Opus decoding failed"
+        );
+        anyhow::ensure!(
+            packets >= 50 && audible >= 5,
+            "Missing Opus audio or test tone"
+        );
+    }
     Ok(())
 }

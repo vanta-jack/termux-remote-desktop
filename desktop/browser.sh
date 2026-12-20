@@ -17,11 +17,17 @@ case "$1" in
             xdotool windowactivate "$window"
             exit
         fi
-        # Keep Termux's loader and GTK paths out of the Debian environment.
+        audio=()
+        if [[ -S ${PULSE_RUNTIME_PATH:-}/native ]]; then
+            audio=(-b "$PULSE_RUNTIME_PATH/native:/tmp/trd-pulse"
+                   -e PULSE_SERVER=unix:/tmp/trd-pulse -e PULSE_SINK=desktop)
+        fi
+        # The guest cannot open the host's mode-600 authority file as uid 1000.
+        # Pass it on stdin and make a guest-owned copy inside the private profile.
         unset LD_LIBRARY_PATH LD_PRELOAD
         exec "$TRD_UPROOT" -r "$TRD_CHROME_ROOTFS" -i 1000:1000 -w /tmp \
             -b "$TMPDIR/.X11-unix:/tmp/.X11-unix" -e DISPLAY="$DISPLAY" \
-            -b "$XAUTHORITY:/tmp/trd-xauth" -e XAUTHORITY=/tmp/trd-xauth \
+            "${audio[@]}" \
             -e USER=guest -e LANG=C.UTF-8 --kill-on-exit -- /bin/sh -ec '
                 umask 077
                 # uProot 0.3.4 stores guest ownership for this invocation.
@@ -33,10 +39,12 @@ case "$1" in
                 }
                 trap cleanup EXIT
                 export HOME XDG_RUNTIME_DIR=$HOME/run XDG_CONFIG_HOME=$HOME/config TMPDIR=$HOME/tmp
+                export XAUTHORITY=$HOME/.Xauthority
+                cat > "$XAUTHORITY"
                 mkdir -p "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME" "$TMPDIR"
                 cd "$HOME"
                 /opt/google/chrome/chrome --user-data-dir="$HOME/profile" "$@"
-            ' chrome "${common[@]}" "${@:2}"
+            ' chrome "${common[@]}" "${@:2}" < "$XAUTHORITY"
         ;;
     *)
         echo "Expected chromium or chrome" >&2
