@@ -160,7 +160,7 @@ def environment(desktop, browser):
         subprocess.run(
             [sys.executable, "-c", "from PIL import Image, ImageFont"], check=True
         )
-    if len(os.fsencode(PULSE / "native")) >= 108:
+    if len(os.fsencode(VIEWER)) >= 108:
         raise ValueError("Set TRD_STATE to a shorter path for the Unix socket")
     keep = {
         "HOME",
@@ -237,11 +237,19 @@ def wait_until(test, seconds, message):
         time.sleep(0.1)
 
 
+def audio_issue():
+    if len(os.fsencode(PULSE / "native")) >= 108:
+        return "Set TRD_STATE to a shorter path for the PulseAudio socket."
+    if not all(shutil.which(tool) for tool in AUDIO_TOOLS):
+        return "Run pkg install pulseaudio."
+    return None
+
+
 def start_audio(env, cleanup):
     # One private mix per desktop. Keep apps attached to the same sink when
     # the viewer switches routes. Only the streamer controls the loopback.
-    if not all(shutil.which(tool) for tool in AUDIO_TOOLS):
-        print("Audio unavailable. Run pkg install pulseaudio.", flush=True)
+    if issue := audio_issue():
+        print(f"Audio unavailable. {issue}", flush=True)
         return
     (PULSE / "state").mkdir(parents=True, exist_ok=True)
     native = PULSE / "native"
@@ -466,10 +474,10 @@ def run(command):
                 "ready" if os.access(env["TRD_CHROMIUM"], os.X_OK) else "unavailable",
             )
             print("Google Chrome:", "configured" if "TRD_UPROOT" in env else "optional")
-            if all(shutil.which(tool) for tool in AUDIO_TOOLS):
-                print("Audio: PulseAudio tools installed")
+            if issue := audio_issue():
+                print(f"Audio unavailable. {issue}")
             else:
-                print("Audio unavailable. Run pkg install pulseaudio.")
+                print("Audio: PulseAudio tools installed")
             return
         for path in [READY, STOP]:
             path.unlink(missing_ok=True)

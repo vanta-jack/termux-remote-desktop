@@ -47,15 +47,16 @@ if [[ -n ${TRD_UPROOT:-} ]]; then
 fi
 
 cd "$HOME"
-rm -f "$XDG_RUNTIME_DIR/bus"
+bus_socket=${DBUS_SESSION_BUS_ADDRESS#unix:path=}
+if [[ -S $bus_socket ]]; then rm -f "$bus_socket"; fi
 dbus-daemon --config-file="$TRD_XFCE/share/dbus-1/session.conf" \
     --address="$DBUS_SESSION_BUS_ADDRESS" --nofork --nopidfile &
 bus=$!
 for attempt in {1..80}; do
-    [[ -S $XDG_RUNTIME_DIR/bus ]] && break
+    [[ -S $bus_socket ]] && break
     sleep .05
 done
-test -S "$XDG_RUNTIME_DIR/bus"
+test -S "$bus_socket"
 "$TRD_XFCE/lib/xfce4/xfconf/xfconfd" &
 sleep .25
 xfwm4 --compositor=off --sm-client-disable &

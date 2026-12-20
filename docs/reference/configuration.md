@@ -58,7 +58,10 @@ Termux's Android app permissions. See [uProot's isolation notes](https://github.
 | `TRD_CHROMIUM` | `$PREFIX/lib/chromium/chrome` |
 
 Use the same overrides for every management command. The state directory
-must be private (mode 700) and short enough for Unix socket paths.
+must be private (mode 700). Keep its full path within 94 bytes for audio.
+At 95 bytes the desktop still starts with video and input, and `bin/trd doctor`
+reports that the PulseAudio socket path is too long. Longer paths exceed the
+viewer socket limit.
 It holds the desktop home, service logs, sockets and `performance.ndjson`.
 Stopping the session preserves the home and logs. Each desktop start
 creates a new X11 authorization cookie and starts with audio off.
