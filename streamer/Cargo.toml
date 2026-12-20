@@ -1,0 +1,61 @@
+[package]
+name = "trd-streamer"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+default-run = "trd-streamer"
+
+[[bin]]
+name = "trd-monitor"
+path = "../tests/loopback/monitor.rs"
+required-features = ["loopback"]
+
+[features]
+loopback = ["dep:tokio-tungstenite"]
+
+[profile.release]
+opt-level = 2
+strip = "symbols"
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }
+tokio-util = "0.7"
+axum = { version = "0.8.9", features = ["ws"] }
+futures-util = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+x11rb = { version = "0.14", features = ["xtest", "shm", "xinput"] }
+x11rb-protocol = "0.14"
+
+# WebRTC pure Rust stack
+webrtc = "0.20"
+rtc = "0.20"
+rtc-media = "0.20"
+
+# async-trait for PeerConnectionEventHandler
+async-trait = "0.1"
+
+# Android MediaCodec is loaded at runtime via dlopen.
+vnrit-libyuv = { version = "0.1.4", features = ["source-build"] }
+tokio-tungstenite = { version = "0.29", optional = true }
+
+# Utilities for webrtc-rs
+bytes = "1"
+rand = "0.10"
+
+# mmap for SHM shared memory
+libc = "0.2"
+
+# Lock-free memory pool for pipeline buffers
+crossbeam-queue = "0.3"
+
+# Memory allocator
+mimalloc = "0.1.52"
+phf = { version = "0.14", features = ["macros"] }
+
+# Structured logging
+log = "0.4"
+env_logger = "0.11"

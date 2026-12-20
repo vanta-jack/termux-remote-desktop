@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta
+    name="viewport"
+    content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"
+  />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#102620" />
+  <title>Termux remote desktop</title>
+  <link rel="stylesheet" href="/style.css" />
+  <script type="module" src="/connection.js"></script>
+  <body data-tailnet-ip="{{tailnet_ip}}">
+    <main id="stage">
+      <video
+        id="video"
+        muted
+        autoplay
+        playsinline
+        webkit-playsinline
+        disablepictureinpicture
+      ></video>
+      <div id="pad" aria-label="Remote display"></div>
+      <input
+        id="kbd"
+        type="text"
+        aria-label="Type on the desktop"
+        autocorrect="off"
+        autocapitalize="none"
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <div id="notice">
+        <div id="msg">Connecting to the desktop…</div>
+        <button id="retry" hidden>Reconnect</button>
+      </div>
+    </main>
+    <nav id="controls" aria-label="Desktop controls">
+      <button id="keyboard" aria-pressed="false">Keyboard</button>
+      <button id="context" aria-pressed="false">Right click</button>
+      <button data-key="Escape">Esc</button>
+      <button data-key="Tab">Tab</button>
+      <span id="stat"></span>
+    </nav>
+  </body>
+</html>

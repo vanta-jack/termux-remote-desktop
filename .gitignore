@@ -1,0 +1,12 @@
+/streamer/target/
+/config/desktop.toml
+/build/
+/dist/
+__pycache__/
+*.pyc
+*.ndjson
+*.log
+*.sock
+*.pid
+*.h264
+.env

@@ -1,0 +1,27 @@
+<!DOCTYPE Menu PUBLIC "-//freedesktop//DTD Menu 1.0//EN" "http://www.freedesktop.org/standards/menu-spec/1.0/menu.dtd">
+<Menu>
+  <Name>Xfce</Name>
+  <DefaultAppDirs/>
+  <DefaultDirectoryDirs/>
+  <Include>
+    <Filename>trd-chrome.desktop</Filename>
+    <Filename>trd-chromium.desktop</Filename>
+    <Filename>display-test.desktop</Filename>
+    <Filename>org.xfce.mousepad.desktop</Filename>
+    <Filename>desk-terminal.desktop</Filename>
+    <Filename>thunar.desktop</Filename>
+    <Filename>xfce4-appfinder.desktop</Filename>
+    <Filename>xfce-wm-settings.desktop</Filename>
+    <Filename>xfce-backdrop-settings.desktop</Filename>
+  </Include>
+  <Layout>
+    <Filename>trd-chrome.desktop</Filename>
+    <Filename>trd-chromium.desktop</Filename>
+    <Filename>display-test.desktop</Filename>
+    <Filename>org.xfce.mousepad.desktop</Filename>
+    <Filename>desk-terminal.desktop</Filename>
+    <Filename>thunar.desktop</Filename>
+    <Separator/>
+    <Merge type="all"/>
+  </Layout>
+</Menu>

@@ -1,0 +1,19 @@
+[desktop]
+display = 79
+width = 1024
+height = 768
+fps = 60
+bitrate_kbps = 4800
+display_test = true
+
+[access]
+# Use the exact Tailscale login of the person allowed to control this desktop.
+mode = "tailscale"
+viewer_login = ""
+https_port = 19448
+
+[browser]
+# Native Chromium uses the Termux package. Set both paths below to enable
+# the optional disposable Google Chrome session inside a Debian ARM64 tree.
+# uproot = "/absolute/path/to/uproot"
+# chrome_rootfs = "/absolute/path/to/debian"
