@@ -124,6 +124,10 @@ export function installAudio(releaseInput) {
     render();
   }
 
+  // Keep native button activation ahead of the document's X11 key handler.
+  menu.onkeydown = (event) => {
+    if (event.key === "Enter" || event.key === " ") event.stopPropagation();
+  };
   menu.onclick = () => {
     releaseInput();
     el("kbd").blur();

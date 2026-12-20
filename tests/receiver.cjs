@@ -61,6 +61,17 @@ async function viewer(t) {
   return { controller, connect, elements, outputs, events };
 }
 
+test("Audio keeps native keyboard activation out of the remote desktop", async (t) => {
+  const { elements } = await viewer(t);
+  for (const key of ["Enter", " ", "a"]) {
+    const event = new Event("keydown", { bubbles: true, cancelable: true });
+    event.key = key;
+    elements.audioMenu.onkeydown?.(event);
+    assert.equal(event.cancelBubble, key !== "a");
+    assert.equal(event.defaultPrevented, false);
+  }
+});
+
 test("play starts inside the tap, before the server responds", async (t) => {
   const { controller, elements, outputs, events } = await viewer(t);
   const [client, phone, off] = outputs;
